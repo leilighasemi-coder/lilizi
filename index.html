@@ -428,6 +428,30 @@ function fieldHtml(fd, val, editing, id){
   return lab + `<input class="in" id="${id}" value="${esc(val)}" ${ro}>` + hint;
 }
 
+/* قیمت فروش محصول در فرم ورود کالا: با انتخاب محصول، قیمت فعلی‌اش پر می‌شود؛ اگر عوض شود قیمت فهرست اصلاح می‌شود */
+function priceBox(){
+  return `<div id="priceWrap"><label>قیمت فروش هر عدد (تومان) <span style="opacity:.7">(اختیاری)</span></label>
+    <input class="in" id="f_newPrice" value="" inputmode="numeric" dir="ltr" placeholder="اول محصول را انتخاب کنید">
+    <div class="hint" id="priceHint">با انتخاب محصول، قیمت فعلی‌اش اینجا می‌آید. اگر عوضش کنید، قیمت فروش این محصول در فهرست هم اصلاح می‌شود.</div></div>`;
+}
+function selectedProduct(){
+  const pi = $('f_code'); if (!pi) return null;
+  const code = codeFrom(pi.value);
+  return (S.lists.product || []).find(p => p.v.code === code) || null;
+}
+/* اگر قیمت عوض شده، ردیف محصول را با قیمت جدید ذخیره می‌کند. خروجی: کد محصول اصلاح‌شده یا '' */
+async function updatePriceIfChanged(){
+  const i = $('f_newPrice'); if (!i || ($('priceWrap') && $('priceWrap').classList.contains('hidden'))) return '';
+  const p = selectedProduct(); if (!p) return '';
+  const nv = enDigits(i.value).replace(/[^\d.]/g, '');
+  if (nv === '' || Number(nv) === Number(p.v.price || 0)) return '';
+  const data = {};
+  F.product.fields.forEach(fd => { data[fd.k] = p.v[fd.k] ?? ''; });
+  data.price = nv;
+  await call('save', {form:'product', row:p.row, data});
+  return p.v.code;
+}
+
 /* بخش «محصول جدید» داخل فرم ورود کالا */
 function newProdBox(){
   return `<button type="button" class="link-btn" id="npToggle" style="margin-top:8px">+ محصول جدید (در فهرست نیست)</button>
@@ -481,6 +505,7 @@ function npOn(){ const b = $('npBox'); return !!b && !b.classList.contains('hidd
 function setNp(on, code){
   const box = $('npBox'); if (!box) return;
   box.classList.toggle('hidden', !on);
+  if ($('priceWrap')) $('priceWrap').classList.toggle('hidden', on);   // محصول جدید قیمت خودش را دارد
   const pi = $('f_code');
   pi.disabled = on; pi.style.opacity = on ? '.45' : '';
   $('npToggle').textContent = on ? '× انصراف از محصول جدید (انتخاب از فهرست)' : '+ محصول جدید (در فهرست نیست)';
@@ -506,6 +531,7 @@ function openForm(form, row){
   const html = f.fields.map(fd => {
     const val = o ? (o.v[fd.k] ?? '') : (fd.def ?? (fd.t === 'date' ? S.init.today : ''));
     let h = fieldHtml(fd, val, !!o, 'f_' + fd.k);
+    if (fd.t === 'product' && form === 'stockIn') h += priceBox();
     if (fd.t === 'product' && form === 'stockIn' && !o) h += newProdBox();
     return h;
   }).join('');
@@ -527,6 +553,14 @@ function openForm(form, row){
     const info = () => {
       const code = codeFrom(pi.value), p = (S.lists.product||[]).find(p => p.v.code === code);
       const el = $('pInfo');
+      const np = $('f_newPrice');
+      if (np && np.dataset.touched !== '1') {
+        np.value = p && p.v.price !== '' && p.v.price != null ? money(p.v.price) : '';
+        np.placeholder = p ? 'قیمت فروش ثبت نشده' : 'اول محصول را انتخاب کنید';
+      }
+      if (np) $('priceHint').textContent = p
+        ? `قیمت فعلی ${money(p.v.price)}. اگر عوضش کنید، با «ذخیره» قیمت فروش ${p.v.code} در فهرست اصلاح می‌شود (برای فروش‌های بعدی).`
+        : 'با انتخاب محصول، قیمت فعلی‌اش اینجا می‌آید. اگر عوضش کنید، قیمت فروش این محصول در فهرست هم اصلاح می‌شود.';
       if (p) el.textContent = `قیمت فهرست ${money(p.v.price)} · موجودی ${p.x.stock} · ${p.v.brand}`;
       else if (code && $('npBox') && !npOn()) {
         el.innerHTML = `این کد در فهرست نیست. <button type="button" class="link-btn" id="npQuick" style="display:inline;width:auto;padding:2px 10px;margin:0">ثبت به‌عنوان محصول جدید</button>`;
@@ -534,6 +568,9 @@ function openForm(form, row){
       } else el.textContent = '';
     };
     pi.addEventListener('input', info); info();
+    if ($('f_newPrice')) $('f_newPrice').addEventListener('input', () => { $('f_newPrice').dataset.touched = '1'; });
+    // محصول دیگری انتخاب شد → قیمت همان محصول دوباره پر شود
+    pi.addEventListener('change', () => { if ($('f_newPrice')) { $('f_newPrice').dataset.touched = ''; info(); } });
   }
   if ($('npToggle')) {
     $('npToggle').onclick = () => setNp(!npOn());
@@ -579,7 +616,20 @@ async function saveForm(form, row){
   const btn = $('fSave'); btn.disabled = true; btn.textContent = 'در حال ذخیره…';
   try {
     await call('save', {form, row, data});
-    closeForm(); toast('ذخیره شد');
+  } catch (e) {
+    toast(e.message, true); btn.disabled = false; btn.textContent = 'ذخیره'; return;
+  }
+  let priced = '';
+  if (form === 'stockIn') {
+    try { priced = await updatePriceIfChanged(); }
+    catch (e) {
+      closeForm();
+      toast('ورود کالا ثبت شد ولی قیمت اصلاح نشد: ' + e.message + ' — از صفحهٔ «موجودی» دوباره امتحان کنید', true);
+      return refresh();
+    }
+  }
+  try {
+    closeForm(); toast(priced ? 'ذخیره شد و قیمت ' + priced + ' اصلاح شد' : 'ذخیره شد');
     await refresh();
   } catch (e) {
     toast(e.message, true); btn.disabled = false; btn.textContent = 'ذخیره';
