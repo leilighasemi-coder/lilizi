@@ -1,5 +1,5 @@
 // فقط ظاهر اپ ذخیره می‌شود؛ اطلاعات همیشه آنلاین از گوگل‌شیت خوانده و نوشته می‌شود.
-const CACHE = 'lilizi-v10';
+const CACHE = 'lilizi-v11';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

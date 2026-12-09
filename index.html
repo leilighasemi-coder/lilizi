@@ -99,6 +99,20 @@
   table.mt{width:100%;border-collapse:collapse;font-size:14px}
   .row .lab{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
   .row .lab .pill{margin:0}
+  .ph{display:flex;align-items:center;justify-content:center;padding:0;border:0;background:var(--brand-soft);color:var(--muted);border-radius:12px;overflow:hidden;flex:0 0 auto;cursor:pointer}
+  .ph img{width:100%;height:100%;object-fit:cover;display:block}
+  .ph.li{width:84px;height:104px} .ph.sm{width:56px;height:68px;pointer-events:none}
+  .ph.top{width:100%;aspect-ratio:3/4;margin-bottom:8px} .ph.big{width:100%;height:52vh;margin-bottom:8px} .ph.big img{object-fit:contain}
+  .ph.form{width:120px;height:150px}
+  .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px} @media(min-width:640px){.pgrid{grid-template-columns:1fr 1fr 1fr}}
+  .pc{margin:0;padding:8px;min-width:0} .pc .t{font-weight:700} .pc .m,.pki .m{font-size:13px;color:var(--muted);margin-top:2px}
+  .szs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px} .szs .pill{border:0;margin:0;font-size:13px;padding:6px 10px;cursor:pointer}
+  .mcode{font-size:13px;color:var(--muted);font-weight:400}
+  .pbtn{margin:0;border:1px solid var(--brand);color:var(--brand);border-radius:12px;padding:9px 14px;font-weight:600;cursor:pointer;position:relative;overflow:hidden}
+  .pbtn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;font-size:0}
+  .phf{display:flex;gap:12px;align-items:center} .phf .phb{flex-direction:column;margin:0}
+  .pk{border:1px solid var(--line);border-radius:12px;margin-top:6px;max-height:300px;overflow:auto;background:#fff}
+  .pki{display:flex;gap:10px;align-items:center;padding:8px;border-bottom:1px solid var(--line);cursor:pointer} .pki:last-child{border:0} .pki .t{font-weight:600}
   .szl{display:flex;gap:8px}
   .szl .in{min-width:0;flex:1}
   .szl button{flex:0 0 46px;border:1px solid var(--line);background:var(--bg);color:var(--bad);border-radius:12px;font-size:18px;cursor:pointer}
@@ -217,7 +231,7 @@ const F = {
     ],
     card: o => ({
       t: (o.v.name || o.v.code) + ' × ' + o.v.qty,
-      m: o.v.date + ' · ' + o.v.code + (o.v.note ? ' · ' + o.v.note : ''),
+      m: o.v.code + ' · ' + o.v.date + (o.v.note ? ' · ' + o.v.note : ''),
       a: money(o.x.amount)
     }),
     text: o => [o.v.date, o.v.code, o.v.name, o.v.note].join(' ')
@@ -236,7 +250,7 @@ const F = {
     ],
     card: o => ({
       t: (o.x.name || o.v.code) + ' × ' + o.v.qty,
-      m: o.v.date + ' · ' + o.v.code + ' · ' + o.v.type,
+      m: o.v.code + ' · ' + o.v.date + ' · ' + o.v.type,
       a: o.x.total ? money(o.x.total) : ''
     }),
     text: o => [o.v.date, o.v.code, o.x.name, o.v.type, o.v.note].join(' ')
@@ -296,7 +310,7 @@ async function start(){
   try {
     S.init = await call('init');
     S.lists.product = S.init.products;
-    render();
+    render(); loadPhotos();
   } catch (e) {
     store.del('lz_pin');
     showLogin(e.message);
@@ -367,28 +381,175 @@ function renderList(){
   const f = F[S.tab], rows = newestFirst(S.lists[S.tab]);
   const q = S.q.trim();
   const shown = q ? rows.filter(o => f.text(o).toLowerCase().includes(q.toLowerCase())) : rows;
-  const list = shown.slice(0, 150).map(o => {
+  let count = rows.length, list;
+  if (S.tab === 'product') [count, list] = shown.length ? productCards(shown) : [0, ''];
+  else list = shown.slice(0, 150).map(o => {
     const c = f.card(o);
-    const pill = c.pill ? `<span class="pill ${c.pill==='تمام شد'?'out':c.pill==='رو به اتمام'?'low':'ok'}">${esc(c.pill)}</span>` : '';
     return `<div class="card">
       <div class="item">
-        <div class="main"><div class="t">${esc(c.t)}${pill}</div><div class="m">${esc(c.m)}</div></div>
+        ${S.tab==='sale' || S.tab==='stockIn' ? photoBox(modelNo(o), 'li') : ''}
+        <div class="main"><div class="t">${esc(c.t)}</div><div class="m">${esc(c.m)}</div></div>
         <div class="amt">${esc(c.a)}</div>
       </div>
       <div class="acts">
-        <button data-e="${o.row}">${S.tab==='product' ? 'ویرایش قیمت / مشخصات' : 'ویرایش'}</button>
-        ${S.tab==='product' ? '' : `<button class="del" data-d="${o.row}">حذف</button>`}
+        <button data-e="${o.row}">ویرایش</button>
+        <button class="del" data-d="${o.row}">حذف</button>
       </div></div>`;
   }).join('');
   $('view').innerHTML = `
-    <h2>${S.tab==='product' ? 'موجودی کالا' : f.title} <span style="color:var(--muted);font-weight:400;font-size:13px">(${rows.length})</span></h2>
-    ${S.tab==='product' ? `<div class="info">این صفحه فقط گزارش موجودی است و خودکار از «ورود کالا» منهای «فروش» حساب می‌شود.<br>برای اضافه کردن تعداد، به صفحهٔ «ورود کالا» بروید. مدل جدید هم همان‌جا با «ثبت جدید» ثبت می‌شود.</div>` : ''}
+    <h2>${S.tab==='product' ? 'موجودی کالا' : f.title} <span style="color:var(--muted);font-weight:400;font-size:13px">(${count}${S.tab==='product' ? ' مدل' : ''})</span></h2>
+    ${S.tab==='product' ? `<div class="info">این صفحه فقط گزارش موجودی است و خودکار از «ورود کالا» منهای «فروش» حساب می‌شود.<br>برای اضافه کردن تعداد، به صفحهٔ «ورود کالا» بروید. مدل جدید هم همان‌جا با «ثبت جدید» ثبت می‌شود.<br>برای ویرایش قیمت یا مشخصات، روی سایز بزنید.${photosOn() ? ' برای گذاشتن یا عوض کردن عکس، روی عکس بزنید.' : ''}</div>` : ''}
     <input class="search" id="q" placeholder="جستجو…" value="${esc(S.q)}">
     ${list || '<div class="empty">چیزی ثبت نشده</div>'}`;
+  hydratePhotos($('view'));
   const qi = $('q');
   qi.oninput = () => { S.q = qi.value; const pos = qi.selectionStart; renderList(); const n=$('q'); n.focus(); n.setSelectionRange(pos,pos); };
   $('view').querySelectorAll('[data-e]').forEach(b => b.onclick = () => openForm(S.tab, Number(b.dataset.e)));
   $('view').querySelectorAll('[data-d]').forEach(b => b.onclick = () => removeRow(S.tab, Number(b.dataset.d)));
+}
+
+/* ---------- عکس لباس‌ها ----------
+   هر مدل+رنگ (مثل LZ-029) یک عکس دارد. عکس‌ها یک بار از سرور گرفته و روی همین دستگاه نگه داشته می‌شوند. */
+const PH = {};   // { 'LZ-029': {ver, data} }
+const photosOn = () => !!(S.init && S.init.photos);   // سرور قدیمی عکس ندارد
+const photoSrc = m => PH[m] && S.init.photos[m] && PH[m].ver === S.init.photos[m] ? 'data:image/jpeg;base64,' + PH[m].data : '';
+const CAM = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+
+const photoDB = {
+  open(){ return this.p = this.p || new Promise((ok, no) => {
+    const r = indexedDB.open('lilizi-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  }); },
+  async all(){ try { const d = await this.open(); return await new Promise(ok => {
+    const out = {}, c = d.transaction('p').objectStore('p').openCursor();
+    c.onsuccess = () => { if (!c.result) return ok(out); out[c.result.key] = c.result.value; c.result.continue(); };
+    c.onerror = () => ok(out);
+  }); } catch (e) { return {}; } },
+  async set(k, v){ try { const s = (await this.open()).transaction('p', 'readwrite').objectStore('p'); v ? s.put(v, k) : s.delete(k); } catch (e) {} }
+};
+
+function photoBox(model, cls){
+  if (!photosOn() || !model) return '';
+  return `<button type="button" class="ph ${cls||''}" data-m="${esc(model)}" aria-label="عکس ${esc(model)}">${CAM}</button>`;
+}
+function hydratePhotos(root){
+  (root || document).querySelectorAll('.ph[data-m]').forEach(el => {
+    const src = photosOn() ? photoSrc(el.dataset.m) : '';
+    if (src) { const i = el.querySelector('img') || new Image(); i.alt = ''; if (i.src !== src) i.src = src; el.replaceChildren(i); }
+    else {
+      el.innerHTML = CAM;
+      if (photosOn() && S.init.photos[el.dataset.m]) el.title = 'در حال دریافت عکس';
+    }
+  });
+}
+let photoBusy = false;
+async function loadPhotos(){
+  if (!photosOn() || photoBusy) return;
+  photoBusy = true;
+  try {
+    if (!loadPhotos.cached) { Object.assign(PH, await photoDB.all()); loadPhotos.cached = true; hydratePhotos(); }
+    const tried = new Set();
+    for (;;) {
+      const need = Object.keys(S.init.photos).filter(m => !tried.has(m) && !photoSrc(m)).slice(0, 6);
+      if (!need.length) break;
+      need.forEach(m => tried.add(m));
+      const r = await call('photos', {models:need});
+      for (const m in r.photos) { PH[m] = r.photos[m]; photoDB.set(m, PH[m]); }
+      hydratePhotos();
+    }
+  } catch (e) {}
+  photoBusy = false;
+}
+// عکس دوربین/گالری → JPEG کوچک (حداکثر حدود ۱۲۰ کیلوبایت)
+async function shrinkPhoto(file){
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url;
+    try { await img.decode(); } catch (e) { throw new Error('این فایل عکس خوانده نشد؛ عکس JPG یا PNG انتخاب کنید'); }
+    for (let side = 900; side >= 300; side -= 150) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      for (const q of [.8, .7, .6, .5]) {
+        const b = c.toDataURL('image/jpeg', q).split(',')[1];
+        if (b.length <= 160000) return b;
+      }
+    }
+    throw new Error('عکس خیلی بزرگ است');
+  } finally { URL.revokeObjectURL(url); }
+}
+const photoButtons = () => `<div class="chips phb"><label class="pbtn">دوربین<input type="file" accept="image/*" capture="environment" data-file></label>
+  <label class="pbtn">انتخاب از گالری<input type="file" accept="image/*" data-file></label></div>`;
+function wirePhotoInputs(root, onData){
+  root.querySelectorAll('[data-file]').forEach(i => i.onchange = async () => {
+    const f = i.files[0]; i.value = ''; if (!f) return;
+    try { await onData(await shrinkPhoto(f)); } catch (e) { toast(e.message, true); }
+  });
+}
+async function uploadPhoto(model, data){
+  const r = await call('photoSave', {model, data});
+  S.init.photos[model] = r.ver; PH[model] = {ver:r.ver, data}; photoDB.set(model, PH[model]);
+  hydratePhotos();
+}
+/* صفحهٔ عکس یک مدل: دیدن بزرگ، عوض کردن، حذف */
+function openPhoto(model){
+  if (S.saving) return;
+  const p = (S.lists.product || []).find(p => modelNo(p) === model), has = !!S.init.photos[model];
+  $('sheet').innerHTML = `<h3>${esc(p ? [p.v.name, p.v.color].filter(Boolean).join('، ') : '')} <span class="mcode" dir="ltr">${esc(model)}</span></h3>
+    ${photoBox(model, 'big')}${photoButtons()}<div class="hint" id="phMsg">این عکس برای همهٔ سایزهای این مدل نشان داده می‌شود.</div>
+    <div class="btns"><button class="btn s" id="fCancel">بستن</button>${has ? '<button class="btn s" id="phDel" style="color:var(--bad)">حذف عکس</button>' : ''}</div>`;
+  $('modal').classList.remove('hidden'); hydratePhotos($('sheet'));
+  $('fCancel').onclick = closeForm;
+  const work = async (msg, fn, ok) => {
+    if (S.saving) return;
+    S.saving = true; $('phMsg').textContent = msg; let err;
+    try { await fn(); } catch (e) { err = e; }
+    S.saving = false;
+    toast(err ? err.message : ok, !!err); openPhoto(model);
+  };
+  wirePhotoInputs($('sheet'), d => work('در حال ذخیرهٔ عکس…', () => uploadPhoto(model, d), 'عکس ذخیره شد'));
+  if (has) $('phDel').onclick = () => { if (confirm('عکس این مدل حذف شود؟')) work('در حال حذف…', async () => {
+    await call('photoRemove', {model}); delete S.init.photos[model]; delete PH[model]; photoDB.set(model, null); hydratePhotos();
+  }, 'عکس حذف شد'); };
+}
+// زدن روی عکس در فهرست‌ها
+document.addEventListener('click', e => { const b = e.target.closest('#view .ph[data-m]'); if (b) openPhoto(b.dataset.m); });
+
+/* فهرست انتخاب با عکس (به‌جای منوی سادهٔ مرورگر): اول عکس، بعد نام، بعد کد */
+function picker(input, items, onPick){
+  const box = document.createElement('div'); box.className = 'pk hidden'; input.after(box);
+  const draw = all => {
+    const q = all ? '' : norm(input.value).toLowerCase();
+    const list = items().filter(x => !q || norm(x.find).toLowerCase().includes(q)).slice(0, 40);
+    box.innerHTML = list.map((x, i) => `<div class="pki" data-i="${i}" role="button">${photoBox(x.model, 'sm')}<div><div class="t">${esc(x.title)}</div><div class="m"><span dir="ltr">${esc(x.code)}</span>${x.sub ? ' · ' + esc(x.sub) : ''}</div></div></div>`).join('');
+    box.classList.toggle('hidden', !list.length);
+    hydratePhotos(box);
+    box.querySelectorAll('.pki').forEach(el => {
+      el.onmousedown = e => e.preventDefault();
+      el.onclick = () => { input.value = list[el.dataset.i].value; box.classList.add('hidden'); onPick(); };
+    });
+  };
+  input.setAttribute('autocomplete', 'off');
+  input.addEventListener('focus', () => { draw(true); input.select(); });
+  input.addEventListener('input', () => draw(false));
+  input.addEventListener('blur', () => box.classList.add('hidden'));
+}
+
+/* موجودی: هر مدل یک کارت — عکس، نام، کد، بعد سایزها */
+function productCards(rows){
+  const groups = new Map();
+  rows.forEach(o => { const k = modelNo(o) || o.v.code; groups.has(k) ? groups.get(k).push(o) : groups.set(k, [o]); });
+  return [groups.size, '<div class="pgrid">' + [...groups].map(([k, g]) => {
+    g.sort((a,b) => a.row - b.row);
+    const v = g[0].v, prices = [...new Set(g.map(o => num(o.v.price)).filter(Boolean))].sort((a,b) => a - b);
+    const warn = g.some(o => o.v.brand === 'BBandLili' && !num(o.v.mahin));
+    return `<div class="card pc">${photoBox(modelNo(g[0]), 'top')}<div class="t">${esc([v.name, v.color].filter(Boolean).join('، '))}</div>
+      <div class="m"><span dir="ltr">${esc(k)}</span></div>
+      <div class="m">${prices.length ? prices.map(money).join(' / ') : 'بدون قیمت'}</div>${warn ? '<div class="m" style="color:var(--warn)">قیمت مهین ثبت نشده</div>' : ''}
+      <div class="szs">${g.map(o => `<button data-e="${o.row}" class="pill ${o.x.status==='تمام شد'?'out':o.x.status==='رو به اتمام'?'low':'ok'}" title="ویرایش"><bdi>${esc(sizeTag(o.v.size) ? o.v.size : 'موجودی')}</bdi>: <b><bdi>${esc(o.x.stock)}</bdi></b></button>`).join('')}</div></div>`;
+  }).join('') + '</div>'];
 }
 
 /* ---------- فرم ---------- */
@@ -396,7 +557,7 @@ function renderList(){
 const newestFirst = list => (list || []).slice().sort((a,b) => b.row - a.row);
 
 function productLabel(p){
-  return p.v.code + ' — ' + [p.v.name, p.v.color, p.v.size].filter(Boolean).join(' ') + ' (موجودی ' + p.x.stock + ')';
+  return [p.v.name, p.v.color, p.v.size].filter(Boolean).join(' ') + ' — ' + p.v.code + ' (موجودی ' + p.x.stock + ')';
 }
 
 // فهرست‌هایی که اگر سرور نفرستاد، از اینجا خوانده می‌شوند
@@ -419,8 +580,7 @@ function fieldHtml(fd, val, editing, id){
   }
   if (fd.t === 'product') {
     const p = (S.lists.product || []).find(p => p.v.code === val);
-    return lab + `<input class="in" id="${id}" list="dlProducts" value="${esc(p ? productLabel(p) : val)}" placeholder="کد یا نام محصول را بنویسید">
-      <datalist id="dlProducts">${newestFirst(S.lists.product).map(p => `<option value="${esc(productLabel(p))}">`).join('')}</datalist>
+    return lab + `<input class="in" id="${id}" value="${esc(p ? productLabel(p) : val)}" placeholder="نام یا کد محصول را بنویسید">
       <div class="hint" id="pInfo"></div>`;
   }
   const ro = (editing && fd.lockOnEdit) ? 'readonly style="background:var(--bg)"' : '';
@@ -512,6 +672,10 @@ function paintCodes(){
   const known = ready ? modelProducts(m.brand, m.name, m.color) : [];
   $('mInfo').textContent = !ready ? '' : known.length ? 'این مدل قبلاً ثبت شده (' + modelNo(known[0]) + ')؛ به همان اضافه می‌شود.'
     : 'مدل جدید است.';
+  if ($('phForm')) {
+    const src = S.newPhoto ? 'data:image/jpeg;base64,' + S.newPhoto : known.length ? photoSrc(modelNo(known[0])) : '';
+    $('phForm').innerHTML = src ? `<img src="${src}" alt="">` : CAM;
+  }
   const rows = sizeRows();
   rows.forEach(r => {
     const c = r.el.querySelector('[data-c]');
@@ -559,8 +723,8 @@ function openStockNew(){
   const seen = new Set(), models = newestFirst(S.lists.product).filter(p => modelNo(p) && !seen.has(modelNo(p)) && seen.add(modelNo(p)));
   const fld = fd => fieldHtml(fd, fd.def ?? (fd.t === 'date' ? S.init.today : ''), false, 'f_' + fd.k);
   $('sheet').innerHTML = `<h3>ثبت ورود کالا</h3>
-    <label>نام مدل</label><input class="in" id="f_name" list="dlModels" autocomplete="off" placeholder="نام مدل جدید، یا انتخاب از مدل‌های قبلی">
-    <datalist id="dlModels">${models.map(p => `<option value="${esc(modelLabel(p))}">`).join('')}</datalist>
+    ${photosOn() ? `<label>عکس لباس <span style="opacity:.7">(اختیاری)</span></label><div class="phf"><div class="ph form" id="phForm">${CAM}</div>${photoButtons()}</div>` : ''}
+    <label>نام مدل</label><input class="in" id="f_name" placeholder="نام مدل جدید، یا انتخاب از مدل‌های قبلی">
     <div class="hint" id="mInfo"></div>
     ${STOCK_NEW.model.map(fld).join('')}
     <label>سایز و تعداد</label>
@@ -574,6 +738,9 @@ function openStockNew(){
   wireInputs();
   addSize();
   $('szAdd').onclick = () => { addSize().querySelector('[data-s]').focus(); paintCodes(); };
+  S.newPhoto = '';
+  wirePhotoInputs($('sheet'), d => { S.newPhoto = d; paintCodes(); });
+  picker($('f_name'), () => models.map(p => ({ model:modelNo(p), title:[p.v.name, p.v.color].filter(Boolean).join('، '), code:modelNo(p), value:modelLabel(p), find:modelLabel(p) })), pickModel);
   $('f_name').addEventListener('input', pickModel);
   $('f_color').addEventListener('input', paintCodes);
   $('f_brand').onchange = paintCodes;
@@ -603,6 +770,8 @@ async function saveStockNew(){
   // نوع ورود فقط وقتی لازم است که تعدادی ثبت می‌شود
   const anyQty = rows.some(r => r.qty);
   const entry = readFields(STOCK_NEW.entry, 'f_', fd => !anyQty && fd.k === 'type'); if (!entry) return;
+  if (!/^\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}$/.test(String(entry.date).trim())) return toast('تاریخ باید به شکل 1405/08/26 باشد', true);
+  if (anyQty && entry.type === 'تولید' && !entry.buyer) return toast('برای «تولید»، خریدار پارچه را انتخاب کنید', true);
   const noQty = rows.filter(r => !r.qty);
   const oldNoQty = noQty.find(r => resolveSize(model, r.size).product);
   if (oldNoQty) return toast('تعداد ' + (oldNoQty.size ? 'سایز ' + oldNoQty.size : 'محصول') + ' را وارد کنید؛ این محصول قبلاً ثبت شده', true);
@@ -611,28 +780,32 @@ async function saveStockNew(){
   const btn = $('fSave');
   btn.disabled = true; $('fCancel').disabled = true; S.saving = true;
   const done = [];
-  let err = null, half = false;
+  let err = null, photoErr = null;
   try {
     btn.textContent = 'در حال ذخیره…';
     // فهرست تازه، تا اگر همکاری همین الان محصولی ثبت کرده کد تکراری نشود
     S.init = await call('init'); S.lists.product = S.init.products;
     for (const r of rows) {
       btn.textContent = `در حال ذخیره… ${done.length + 1} از ${rows.length}`;
-      half = false;
       const x = resolveSize(model, r.size);
       if (!x.product) {
         const v = {code:x.code, name:model.name, brand:model.brand, size:r.size, color:model.color, price:model.price, mahin:model.mahin};
         await call('save', {form:'product', row:null, data:v});
         S.lists.product.push({row:1e9 + done.length, v, x:{stock:0, status:''}});
-        half = true;
       }
       if (r.qty) await call('save', {form:'stockIn', row:null, data:{...entry, code:x.code, qty:String(r.qty)}});
       done.push(x.code); r.el.remove();
     }
+    if (S.newPhoto) {
+      btn.textContent = 'در حال ذخیرهٔ عکس…';
+      try { await uploadPhoto(modelNo({v:{code:done[0]}}), S.newPhoto); } catch (e) { photoErr = e; }
+    }
   } catch (e) { err = e; }
   S.saving = false;
   if (!err) {
-    closeForm(); toast('ثبت شد: ' + done.join('، '));
+    closeForm();
+    if (photoErr) toast('لباس ثبت شد ولی عکس ذخیره نشد: ' + photoErr.message + ' — از صفحهٔ «موجودی» دوباره عکس بگذارید', true);
+    else toast('ثبت شد: ' + done.join('، '));
     return refresh();
   }
   // ردیف‌های ثبت‌شده از فرم حذف شده‌اند؛ فقط باقی‌مانده دوباره ذخیره می‌شود
@@ -665,6 +838,8 @@ function openForm(form, row){
       else el.textContent = code ? 'این کد در فهرست نیست؛ محصول جدید را اول از «ورود کالا» ثبت کنید.' : '';
     };
     pi.addEventListener('input', info); info();
+    picker(pi, () => newestFirst(S.lists.product).map(p => ({ model:modelNo(p), title:[p.v.name, p.v.color, p.v.size].filter(Boolean).join(' '),
+      code:p.v.code, sub:'موجودی ' + p.x.stock, value:productLabel(p), find:productLabel(p) })), info);
   }
   $('fSave').onclick = () => saveForm(form, o ? o.row : null);
 }
@@ -683,7 +858,10 @@ function wireInputs(){
 function closeForm(){ if (S.saving) return; $('modal').classList.add('hidden'); }
 $('modal').onclick = e => { if (e.target.id === 'modal') closeForm(); };
 
-function codeFrom(v){ return enDigits(v).split(' — ')[0].trim().toUpperCase(); }
+function codeFrom(v){
+  const t = enDigits(v).trim().toUpperCase(), m = t.match(/(?:LZ|BB)-\d{3,}[A-Z0-9-]*/);
+  return m ? m[0] : t;
+}
 
 function readFields(fields, prefix, skip){
   const data = {};
@@ -733,7 +911,7 @@ async function removeRow(form, row){
 
 async function refresh(){
   try { S.init = await call('init'); S.lists.product = S.init.products; } catch (e) {}
-  render();
+  render(); loadPhotos();
 }
 
 /* ---------- حساب‌ها و گزارش ماهانه ---------- */
