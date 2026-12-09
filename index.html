@@ -115,6 +115,10 @@
   .pki{display:flex;gap:10px;align-items:center;padding:8px;border-bottom:1px solid var(--line);cursor:pointer} .pki:last-child{border:0} .pki .t{font-weight:600}
   .szl{display:flex;gap:8px}
   .szl .in{min-width:0;flex:1}
+  .cs{border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px;background:var(--bg)}
+  .csl{display:flex;gap:6px} .csl+.csl{margin-top:6px} .csl .in{min-width:0;flex:1;padding:11px 9px} .csl [data-k]{flex:0 0 98px} .csl [data-u]{flex:0 0 88px} .csl [data-p]{flex:0 0 112px}
+  .csl button{flex:0 0 42px;border:1px solid var(--line);background:#fff;color:var(--bad);border-radius:12px;font-size:18px;cursor:pointer}
+  #csSum{margin-top:12px}
   .szl button{flex:0 0 46px;border:1px solid var(--line);background:var(--bg);color:var(--bad);border-radius:12px;font-size:18px;cursor:pointer}
   .sz{margin-bottom:10px}
   .info{background:var(--brand-soft);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink);margin-bottom:10px;line-height:1.8}
@@ -244,7 +248,7 @@ const F = {
       {k:'qty', l:'تعداد', t:'num', def:1},
       {k:'type', l:'نوع ورود', t:'select', opts:'type'},
       {k:'fabric', l:'هزینه پارچه و ملزومات هر عدد', t:'num', opt:true},
-      {k:'sewing', l:'هزینه دوخت هر عدد', t:'num', opt:true},
+      {k:'sewing', l:'هزینه دوخت هر عدد (مهین)', t:'num', opt:true},
       {k:'buyer', l:'خریدار پارچه', t:'select', opts:'buyer', opt:true},
       {k:'note', l:'توضیح', t:'text', opt:true}
     ],
@@ -260,7 +264,7 @@ const F = {
     fields:[
       {k:'date', l:'تاریخ', t:'date'},
       {k:'desc', l:'شرح', t:'text'},
-      {k:'category', l:'دسته', t:'select', opts:'category'},
+      {k:'category', l:'دسته', t:'select', opts:'category', hint:'خرید پارچه و وسایل دوخت را با دستهٔ «پارچه و ملزومات» ثبت کنید؛ از صندوق کم می‌شود ولی در سود ماهانه دو بار حساب نمی‌شود.'},
       {k:'amount', l:'مبلغ (تومان)', t:'num'},
       {k:'payer', l:'پرداخت از', t:'select', opts:'payer', def:'حساب لیلیزی', hint:'اگر لیلی یا بهناز از جیب خودشان داده‌اند، به طلبشان از لیلیزی اضافه می‌شود و از حساب لیلیزی کم نمی‌شود.'}
     ],
@@ -588,6 +592,85 @@ function fieldHtml(fd, val, editing, id){
   return lab + `<input class="in" id="${id}" value="${esc(val)}" ${ro}>` + hint;
 }
 
+/* ---------- هزینه‌های پیش‌تولید ----------
+   هر ردیف: پارچه یا ملزومات، چه چیزی، با چه کسی (لیلیزی/مهین)، چقدر (هر عدد یا کل).
+   جمع همه در بهای تمام‌شده می‌آید؛ سهم مهین جدا ذخیره می‌شود تا به بدهی‌اش اضافه شود. از صندوق چیزی کم نمی‌شود. */
+const costsOn = () => !!(S.init && S.init.costs);   // سرور قدیمی این بخش را ندارد
+const stockFields = list => costsOn() ? list.filter(fd => fd.k !== 'fabric' && fd.k !== 'buyer') : list;
+const digits = v => Number(enDigits(v).replace(/[^\d]/g, '')) || 0;
+
+const costsHtml = () => !costsOn() ? '' : `<label>هزینه‌های پیش‌تولید: پارچه و ملزومات <span style="opacity:.7">(اختیاری)</span></label>
+  <div id="csRows"></div><button type="button" class="link-btn" id="csAdd">+ هزینه‌های پیش‌تولید</button>`;
+
+function addCost(c){
+  c = c || {};
+  const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
+  const d = document.createElement('div'); d.className = 'cs';
+  d.innerHTML = `<div class="csl"><select class="in" data-k aria-label="نوع هزینه">${opt(['پارچه','ملزومات'], c.k)}</select>
+      <input class="in" data-d placeholder="چه چیزی؟ مثلاً ساتن"><button type="button" data-x aria-label="حذف هزینه">×</button></div>
+    <div class="csl"><select class="in" data-p aria-label="هزینه با چه کسی"><option value="">با چه کسی؟</option>${opt(['لیلیزی','مهین'], c.p)}</select>
+      <input class="in" data-a inputmode="numeric" dir="ltr" placeholder="مبلغ"><select class="in" data-u aria-label="هر عدد یا کل">${opt(['هر عدد','کل'], c.u)}</select></div>`;
+  d.querySelector('[data-d]').value = c.d || '';
+  const a = d.querySelector('[data-a]'); a.value = c.a ? money(c.a) : '';
+  a.oninput = () => { const n = digits(a.value); a.value = n ? money(n) : ''; };
+  d.querySelector('[data-x]').onclick = () => { d.remove(); S.paintCosts(); };
+  $('csRows').appendChild(d);
+  return d;
+}
+const costRows = () => !$('csRows') ? [] : [...$('csRows').children].map(el => {
+  const g = k => el.querySelector('[data-' + k + ']').value;
+  return { k:g('k'), d:g('d').replace(/[·\n]/g, ' ').trim(), p:g('p'), a:digits(g('a')), u:g('u') };
+}).filter(c => c.a || c.d || c.p);
+/* ردیف‌ها به‌ازای هر عدد */
+const unitCosts = (lines, qty) => lines.map(c => ({...c, a: c.u === 'کل' ? Math.round(c.a / qty) : c.a, u:'هر عدد'}));
+const sumBy = (lines, p) => lines.filter(c => !p || c.p === p).reduce((s, c) => s + c.a, 0);
+const costsText = lines => lines.map(c => [c.k, c.d || '-', c.p, c.a].join(' · ')).join('\n');
+function parseCosts(v){
+  if (v.costs) return String(v.costs).split('\n').map(x => x.split(' · ')).filter(x => x.length === 4)
+    .map(([k, d, p, a]) => ({k, d: d === '-' ? '' : d, p, a:digits(a), u:'هر عدد'}));
+  return num(v.fabric) ? [{k:'پارچه', d:'', p: v.buyer === 'مهین' ? 'مهین' : 'لیلیزی', a:num(v.fabric), u:'هر عدد'}] : [];
+}
+/* بررسی و آماده‌کردن برای ذخیره؛ اگر ایراد داشت پیام می‌دهد و null */
+function costData(brand, qty){
+  const lines = costRows();
+  const fail = m => { toast(m, true); return null; };
+  for (const c of lines) {
+    const n = c.d || c.k;
+    if (!c.a) return fail('مبلغ «' + n + '» را وارد کنید');
+    if (!c.p) return fail('مشخص کنید «' + n + '» با لیلیزی است یا مهین');
+    if (brand === 'BBandLili' && c.p === 'مهین') return fail('در BBandLili سهم مهین همان «قیمت اعلامی مهین» است؛ اینجا فقط هزینه‌های لیلیزی را وارد کنید');
+  }
+  if (lines.length && !qty) return fail('برای ثبت هزینه‌های پیش‌تولید، تعداد را وارد کنید');
+  const unit = unitCosts(lines, qty || 1);
+  const out = { fabric: unit.length ? String(sumBy(unit)) : '', mahinCost: unit.length ? String(sumBy(unit, 'مهین')) : '', costs: costsText(unit) };
+  if (unit.length) out.buyer = '';   // «خریدار پارچه» قدیمی جای خودش را به ردیف‌ها می‌دهد
+  return out;
+}
+/* ctx() → {brand, qty, price, mahin} */
+function wireCosts(lines, ctx){
+  S.paintCosts = () => {};
+  if (!costsOn()) return;
+  const paint = () => {
+    if (!$('csSum')) return;
+    const x = ctx(), bb = x.brand === 'BBandLili', all = costRows(), sew = bb ? 0 : digits($('f_sewing').value);
+    const f = $('f_sewing'); f.style.display = f.previousElementSibling.style.display = bb ? 'none' : '';
+    const wait = all.some(c => c.u === 'کل') && !x.qty, un = unitCosts(all, x.qty || 1);
+    const li = sumBy(un, 'لیلیزی'), ma = sumBy(un, 'مهین') + sew, tot = sumBy(un) + sew;
+    $('csSum').classList.toggle('hidden', !tot);
+    if (wait) { $('csSum').textContent = 'بعد از وارد کردن تعداد، هزینهٔ هر لباس حساب می‌شود.'; return; }
+    const r = [`هزینهٔ تمام‌شدهٔ هر عدد: <b>${money(tot)}</b>`, `لیلیزی ${money(li)} · مهین ${money(ma)}${sew ? ' (با دوخت)' : ''}`];
+    if (ma && x.qty) r.push($('f_type').value === 'تولید' ? `به بدهی مهین اضافه می‌شود: <b>${money(ma * x.qty)}</b>`
+      : $('f_type').value ? 'با این نوع ورود، چیزی به بدهی مهین اضافه نمی‌شود.' : 'به بدهی مهین فقط با نوع ورود «تولید» اضافه می‌شود.');
+    if (x.price) { const pr = Math.round(x.price * .7 - tot - (bb ? x.mahin || 0 : 0)); r.push(`سود هر عدد بعد از سهم همدانی: <b class="${pr < 0 ? 'neg' : 'pos'}">${fmtN(pr)}</b>`); }
+    $('csSum').innerHTML = r.join('<br>');
+  };
+  S.paintCosts = paint;
+  lines.forEach(addCost);
+  $('csAdd').onclick = () => { addCost().querySelector('[data-d]').focus(); };
+  $('f_sewing').closest('.sheet').oninput = paint; $('sheet').onchange = paint;
+  paint();
+}
+
 /* ---------- ورود کالا: یک فرم برای مدل جدید و مدل قبلی ----------
    نام + رنگ + برند → سیستم خودش می‌فهمد مدل قبلاً هست یا نه، و کد را می‌سازد. */
 const STOCK_NEW = {
@@ -701,6 +784,7 @@ function paintCodes(){
   });
   const show = m.brand === 'BBandLili' ? '' : 'none', mi = $('f_mahin');
   mi.style.display = show; mi.previousElementSibling.style.display = show;
+  if (S.paintCosts) S.paintCosts();
 }
 
 const modelLabel = p => [p.v.name, p.v.color].filter(Boolean).join('، ') + ' — ' + modelNo(p);
@@ -732,7 +816,8 @@ function openStockNew(){
     <div class="chips" id="szKnown" style="flex-wrap:wrap;margin-bottom:8px"></div>
     <button type="button" class="link-btn" id="szAdd">+ سایز دیگر</button>
     <div class="hint">لباس بدون سایز: سایز را خالی بگذارید. اگر جنس هنوز نرسیده، تعداد را خالی بگذارید.</div>
-    ${STOCK_NEW.entry.map(fld).join('')}
+    ${stockFields(STOCK_NEW.entry).map(fd => fld(fd) + (fd.k === 'type' ? costsHtml() : '')).join('')}
+    <div class="info hidden" id="csSum"></div>
     <div class="btns"><button class="btn s" id="fCancel">انصراف</button><button class="btn p" id="fSave">ذخیره</button></div>`;
   $('modal').classList.remove('hidden'); $('sheet').scrollTop = 0;
   wireInputs();
@@ -746,6 +831,7 @@ function openStockNew(){
   $('f_brand').onchange = paintCodes;
   ['price','mahin'].forEach(k => $('f_' + k).addEventListener('input', () => { delete $('f_' + k).dataset.auto; }));
   $('fSave').onclick = saveStockNew;
+  wireCosts([], () => ({ brand:$('f_brand').value, qty:sizeRows().reduce((a, r) => a + r.qty, 0), price:digits($('f_price').value), mahin:digits($('f_mahin').value) }));
   paintCodes();
 }
 
@@ -769,9 +855,13 @@ async function saveStockNew(){
 
   // نوع ورود فقط وقتی لازم است که تعدادی ثبت می‌شود
   const anyQty = rows.some(r => r.qty);
-  const entry = readFields(STOCK_NEW.entry, 'f_', fd => !anyQty && fd.k === 'type'); if (!entry) return;
+  const entry = readFields(stockFields(STOCK_NEW.entry), 'f_', fd => !anyQty && fd.k === 'type'); if (!entry) return;
   if (!/^\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}$/.test(String(entry.date).trim())) return toast('تاریخ باید به شکل 1405/08/26 باشد', true);
-  if (anyQty && entry.type === 'تولید' && !entry.buyer) return toast('برای «تولید»، خریدار پارچه را انتخاب کنید', true);
+  if (costsOn()) {
+    const cd = costData(model.brand, rows.reduce((a, r) => a + r.qty, 0)); if (!cd) return;
+    Object.assign(entry, cd);
+    if (model.brand === 'BBandLili') entry.sewing = '';
+  } else if (anyQty && entry.type === 'تولید' && !entry.buyer) return toast('برای «تولید»، خریدار پارچه را انتخاب کنید', true);
   const noQty = rows.filter(r => !r.qty);
   const oldNoQty = noQty.find(r => resolveSize(model, r.size).product);
   if (oldNoQty) return toast('تعداد ' + (oldNoQty.size ? 'سایز ' + oldNoQty.size : 'محصول') + ' را وارد کنید؛ این محصول قبلاً ثبت شده', true);
@@ -808,6 +898,8 @@ async function saveStockNew(){
     else toast('ثبت شد: ' + done.join('، '));
     return refresh();
   }
+  // مبلغ‌های «کل» به «هر عدد» تبدیل می‌شوند، چون تعدادِ باقی‌ماندهٔ فرم کمتر شده
+  if (costsOn() && done.length) { $('csRows').innerHTML = ''; parseCosts({costs:entry.costs}).forEach(addCost); }
   // ردیف‌های ثبت‌شده از فرم حذف شده‌اند؛ فقط باقی‌مانده دوباره ذخیره می‌شود
   btn.disabled = false; $('fCancel').disabled = false; btn.textContent = 'ذخیرهٔ دوباره';
   toast(err.message + (done.length ? ' — ثبت شد: ' + done.join('، ') + '؛ بقیه در فرم مانده' : ''), true);
@@ -819,12 +911,13 @@ function openForm(form, row){
   if (form === 'stockIn' && !row) return openStockNew();
   const f = F[form];
   const o = row ? (S.lists[form] || []).find(x => x.row === row) : null;
-  const html = f.fields.map(fd => {
+  const fields = form === 'stockIn' ? stockFields(f.fields) : f.fields;
+  const html = fields.map(fd => {
     const val = o ? (o.v[fd.k] ?? '') : (fd.def ?? (fd.t === 'date' ? S.init.today : ''));
-    return fieldHtml(fd, val, !!o, 'f_' + fd.k);
+    return fieldHtml(fd, val, !!o, 'f_' + fd.k) + (form === 'stockIn' && fd.k === 'type' ? costsHtml() : '');
   }).join('');
 
-  $('sheet').innerHTML = `<h3>${o ? 'ویرایش' : 'ثبت'} ${f.title}</h3>${html}
+  $('sheet').innerHTML = `<h3>${o ? 'ویرایش' : 'ثبت'} ${f.title}</h3>${html}${form === 'stockIn' ? '<div class="info hidden" id="csSum"></div>' : ''}
     <div class="btns"><button class="btn s" id="fCancel">انصراف</button><button class="btn p" id="fSave">ذخیره</button></div>`;
   $('modal').classList.remove('hidden');
 
@@ -841,10 +934,15 @@ function openForm(form, row){
     picker(pi, () => newestFirst(S.lists.product).map(p => ({ model:modelNo(p), title:[p.v.name, p.v.color, p.v.size].filter(Boolean).join(' '),
       code:p.v.code, sub:'موجودی ' + p.x.stock, value:productLabel(p), find:productLabel(p) })), info);
   }
+  if (form === 'stockIn') wireCosts(parseCosts(o.v), () => {
+    const p = (S.lists.product || []).find(p => p.v.code === codeFrom($('f_code').value));
+    return { brand:p ? p.v.brand : '', qty:digits($('f_qty').value), price:p ? num(p.v.price) : 0, mahin:p ? num(p.v.mahin) : 0 };
+  });
   $('fSave').onclick = () => saveForm(form, o ? o.row : null);
 }
 /* سیم‌کشی مشترک فرم‌ها: دکمه‌های امروز/دیروز، جداکنندهٔ هزارگان، انصراف */
 function wireInputs(){
+  $('sheet').oninput = $('sheet').onchange = null;
   $('sheet').querySelectorAll('.chips [data-d]').forEach(b => b.onclick = () => { $('f_date').value = b.dataset.d; });
   $('sheet').querySelectorAll('input[inputmode="numeric"]').forEach(i => {
     if (i.id === 'f_date' || i.closest('.sz')) return;
@@ -880,13 +978,19 @@ function readFields(fields, prefix, skip){
 
 async function saveForm(form, row){
   const f = F[form], data = {};
-  for (const fd of f.fields) {
+  for (const fd of form === 'stockIn' ? stockFields(f.fields) : f.fields) {
     let v = $('f_' + fd.k).value;
     if (fd.t === 'product') v = codeFrom(v);
     if (fd.t === 'num') v = enDigits(v).replace(/[^\d.]/g, '');
     if (fd.t === 'date') v = enDigits(v);
     if (!fd.opt && String(v).trim() === '') return toast(fd.l + ' را وارد کنید', true);
     data[fd.k] = v;
+  }
+  if (form === 'stockIn' && costsOn()) {
+    const p = (S.lists.product || []).find(p => p.v.code === data.code);
+    const cd = costData(p ? p.v.brand : '', Number(data.qty) || 0); if (!cd) return;
+    Object.assign(data, cd);
+    if (p && p.v.brand === 'BBandLili') data.sewing = '';
   }
   const btn = $('fSave'); btn.disabled = true; btn.textContent = 'در حال ذخیره…';
   try {
@@ -1011,7 +1115,7 @@ async function renderWeekly(){
       const p = prods[o.v.code], brand = (p && p.v.brand) || 'Lilizi', qty = num(o.v.qty) || 1, amt = num(o.x && o.x.amount);
       const mah = brand === 'BBandLili' ? num(p && p.v.mahin) * qty : 0;
       const share = amt * (1 - RATE) - mah;
-      const cost = brand === 'BBandLili' ? 0 : (cst[o.v.code] ? cst[o.v.code].s / cst[o.v.code].q * qty : 0);
+      const cost = (cst[o.v.code] ? cst[o.v.code].s / cst[o.v.code].q * qty : 0);
       return {o, p, brand, qty, amt, share, gross: share - cost, w: weekOf(o.v.date), doy: (doyOf(o.v.date)||{}).doy,
         model: p ? [p.v.name, p.v.color].filter(Boolean).join(' ') : (o.x && o.x.name) || o.v.code};
     });
