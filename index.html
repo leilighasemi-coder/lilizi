@@ -402,7 +402,7 @@ function renderList(){
   }).join('');
   $('view').innerHTML = `
     <h2>${S.tab==='product' ? 'موجودی کالا' : f.title} <span style="color:var(--muted);font-weight:400;font-size:13px">(${count}${S.tab==='product' ? ' مدل' : ''})</span></h2>
-    ${S.tab==='product' ? `<div class="info">این صفحه فقط گزارش موجودی است و خودکار از «ورود کالا» منهای «فروش» حساب می‌شود.<br>برای اضافه کردن تعداد، به صفحهٔ «ورود کالا» بروید. مدل جدید هم همان‌جا با «ثبت جدید» ثبت می‌شود.<br>برای ویرایش قیمت یا مشخصات، روی سایز بزنید.${photosOn() ? ' برای گذاشتن یا عوض کردن عکس، روی عکس بزنید.' : ''}</div>` : ''}
+    ${S.tab==='product' ? `<div class="info">این صفحه فقط گزارش موجودی است و خودکار از «ورود کالا» منهای «فروش» حساب می‌شود.<br>برای اضافه کردن تعداد، به صفحهٔ «ورود کالا» بروید. مدل جدید هم همان‌جا با «ثبت جدید» ثبت می‌شود.<br>برای ویرایش قیمت، بهای تمام‌شده یا مشخصات، روی سایز بزنید.${photosOn() ? ' برای گذاشتن یا عوض کردن عکس، روی عکس بزنید.' : ''}</div>` : ''}
     <input class="search" id="q" placeholder="جستجو…" value="${esc(S.q)}">
     ${list || '<div class="empty">چیزی ثبت نشده</div>'}`;
   hydratePhotos($('view'));
@@ -638,7 +638,7 @@ function costData(brand, qty){
     const n = c.d || c.k;
     if (!c.a) return fail('مبلغ «' + n + '» را وارد کنید');
     if (!c.p) return fail('مشخص کنید «' + n + '» با لیلیزی است یا مهین');
-    if (brand === 'BBandLili' && c.p === 'مهین') return fail('در BBandLili سهم مهین همان «قیمت اعلامی مهین» است؛ اینجا فقط هزینه‌های لیلیزی را وارد کنید');
+    if (brand === 'BBandLili' && c.p === 'مهین') return fail('در BBandLili سهم مهین همان «قیمت اعلامی مهین» است؛ آن را در همان کادر بنویسید و این ردیف را با × حذف کنید');
   }
   if (lines.length && !qty) return fail('برای ثبت هزینه‌های پیش‌تولید، تعداد را وارد کنید');
   const unit = unitCosts(lines, qty || 1);
@@ -655,13 +655,13 @@ function wireCosts(lines, ctx){
     const x = ctx(), bb = x.brand === 'BBandLili', all = costRows(), sew = bb ? 0 : digits($('f_sewing').value);
     const f = $('f_sewing'); f.style.display = f.previousElementSibling.style.display = bb ? 'none' : '';
     const wait = all.some(c => c.u === 'کل') && !x.qty, un = unitCosts(all, x.qty || 1);
-    const li = sumBy(un, 'لیلیزی'), ma = sumBy(un, 'مهین') + sew, tot = sumBy(un) + sew;
-    $('csSum').classList.toggle('hidden', !tot);
+    const li = sumBy(un, 'لیلیزی'), ma = sumBy(un, 'مهین') + sew, tot = sumBy(un) + sew, dec = bb ? x.mahin || 0 : 0;
+    $('csSum').classList.toggle('hidden', !(tot + dec));
     if (wait) { $('csSum').textContent = 'بعد از وارد کردن تعداد، هزینهٔ هر لباس حساب می‌شود.'; return; }
-    const r = [`هزینهٔ تمام‌شدهٔ هر عدد: <b>${money(tot)}</b>`, `لیلیزی ${money(li)} · مهین ${money(ma)}${sew ? ' (با دوخت)' : ''}`];
+    const r = [`هزینهٔ تمام‌شدهٔ هر عدد: <b>${money(tot + dec)}</b>`, `لیلیزی ${money(li)} · مهین ${money(ma + dec)}${sew ? ' (با دوخت)' : dec ? ' (قیمت اعلامی)' : ''}`];
     if (ma && x.qty) r.push($('f_type').value === 'تولید' ? `به بدهی مهین اضافه می‌شود: <b>${money(ma * x.qty)}</b>`
       : $('f_type').value ? 'با این نوع ورود، چیزی به بدهی مهین اضافه نمی‌شود.' : 'به بدهی مهین فقط با نوع ورود «تولید» اضافه می‌شود.');
-    if (x.price) { const pr = Math.round(x.price * .7 - tot - (bb ? x.mahin || 0 : 0)); r.push(`سود هر عدد بعد از سهم همدانی: <b class="${pr < 0 ? 'neg' : 'pos'}">${fmtN(pr)}</b>`); }
+    if (x.price) { const pr = Math.round(x.price * .7 - tot - dec); r.push(`سود هر عدد بعد از سهم همدانی: <b class="${pr < 0 ? 'neg' : 'pos'}">${fmtN(pr)}</b>`); }
     $('csSum').innerHTML = r.join('<br>');
   };
   S.paintCosts = paint;
@@ -867,6 +867,11 @@ async function saveStockNew(){
   if (oldNoQty) return toast('تعداد ' + (oldNoQty.size ? 'سایز ' + oldNoQty.size : 'محصول') + ' را وارد کنید؛ این محصول قبلاً ثبت شده', true);
   if (noQty.length && !confirm('تعداد ' + (noQty.some(r => r.size) ? 'سایز ' + noQty.map(r => r.size).join('، ') : 'محصول') + ' خالی است. با موجودی صفر ثبت شود؟')) return;
 
+  // مدل قبلی با قیمت مهینِ تازه: قیمت محصول هم عوض شود (قبلاً نادیده گرفته می‌شد)
+  const mCodes = model.brand === 'BBandLili' && num(model.mahin) && !$('f_mahin').dataset.auto
+    ? modelProducts(model.brand, model.name, model.color).filter(p => num(p.v.mahin) !== num(model.mahin)).map(p => p.v.code) : [];
+  try { if (!await okMahin(mCodes, model.mahin)) return; } catch (e) { return toast(e.message, true); }
+
   const btn = $('fSave');
   btn.disabled = true; $('fCancel').disabled = true; S.saving = true;
   const done = [];
@@ -875,6 +880,7 @@ async function saveStockNew(){
     btn.textContent = 'در حال ذخیره…';
     // فهرست تازه، تا اگر همکاری همین الان محصولی ثبت کرده کد تکراری نشود
     S.init = await call('init'); S.lists.product = S.init.products;
+    await saveMahin(mCodes, model.mahin);
     for (const r of rows) {
       btn.textContent = `در حال ذخیره… ${done.length + 1} از ${rows.length}`;
       const x = resolveSize(model, r.size);
@@ -907,6 +913,53 @@ async function saveStockNew(){
   paintCodes();
 }
 
+/* ---------- اصلاح بهای تمام‌شده ----------
+   Lilizi: هزینهٔ هر سری در «ورود کالا»ی همان سری است. BBandLili: قیمت اعلامی مهین روی خود محصول است،
+   و سهم مهین از همهٔ فروش‌ها (قبلی هم) با همین قیمت حساب می‌شود؛ پس قبل از تغییر هشدار می‌دهد. */
+const isBB = p => !!p && p.v.brand === 'BBandLili';
+const siblings = p => { const m = p && modelNo(p); return m ? (S.lists.product || []).filter(q => modelNo(q) === m) : p ? [p] : []; };
+const mahinHtml = () => `<div id="mhBox" class="hidden">${fieldHtml({k:'mahin', l:'قیمت اعلامی مهین هر عدد (بهای تمام‌شدهٔ BBandLili)', t:'num'}, '', false, 'f_mahin')}${allSizesHtml()}</div>`;
+const allSizesHtml = () => `<label id="mhAllL" style="display:none;gap:8px;align-items:center"><input type="checkbox" id="mhAll" style="width:20px;height:20px;flex:none"><span></span></label>`;
+function paintAllSizes(p){
+  const l = $('mhAllL'), sib = siblings(p); if (!l) return;
+  const on = isBB(p) && sib.length > 1;
+  l.style.display = on ? 'flex' : 'none';
+  $('mhAll').checked = on && sib.every(q => num(q.v.mahin) === num(p.v.mahin));
+  l.querySelector('span').textContent = `قیمت مهین برای همهٔ ${sib.length} سایز این مدل عوض شود`;
+}
+/* کدهایی که قیمت مهینشان باید عوض شود */
+const mahinCodes = (p, val) => ($('mhAll') && $('mhAll').checked ? siblings(p) : [p]).filter(q => num(q.v.mahin) !== num(val)).map(q => q.v.code);
+async function okMahin(codes, val){
+  if (!codes.length) return true;
+  const sold = ((await call('list', {form:'sale'})).rows || []).filter(o => codes.includes(o.v.code)).reduce((a, o) => a + (num(o.v.qty) || 1), 0);
+  return !sold || confirm(`${sold} عدد از این لباس قبلاً فروخته شده. سهم مهین از آن فروش‌ها هم با قیمت جدید (${val ? money(num(val)) : 'خالی'}) دوباره حساب می‌شود.\n\nاگر قیمت قبلی اشتباه بوده، تأیید کنید.\nاگر سری جدید با قیمت متفاوت است، انصراف بزنید و آن را در «ورود کالا» با نام جدا ثبت کنید (مثلاً «هنگامه سری ۲») تا حساب فروش‌های قبلی عوض نشود.`);
+}
+async function saveMahin(codes, val){
+  if (!codes.length) return;
+  S.init = await call('init'); S.lists.product = S.init.products;   // شمارهٔ ردیف‌های تازه
+  for (const c of codes) {
+    const p = S.lists.product.find(q => q.v.code === c); if (!p) continue;
+    const data = {}; F.product.fields.forEach(fd => { data[fd.k] = String(p.v[fd.k] ?? ''); });
+    data.price = num(p.v.price) ? String(num(p.v.price)) : ''; data.mahin = val;
+    await call('save', {form:'product', row:p.row, data});
+  }
+}
+/* در ویرایش محصول: هزینهٔ هر سری ورود، با دکمهٔ اصلاح */
+async function paintSeries(p){
+  const box = $('serBox');
+  try {
+    const rows = (await call('list', {form:'stockIn'})).rows || [];
+    if (!box.isConnected) return;
+    S.lists.stockIn = rows;
+    const mine = newestFirst(rows.filter(o => o.v.code === p.v.code));
+    box.innerHTML = mine.length ? mine.map(o => {
+      const c = num(o.v.fabric) + num(o.v.sewing);
+      return `<div class="row"><span>${esc(o.v.date)} · ${esc(o.v.qty)} عدد<br><b>${c ? money(c) : 'بدون هزینه'}</b></span><button type="button" class="link-btn" style="width:auto;flex:none;padding:8px 14px" data-ser="${o.row}">اصلاح هزینه</button></div>`;
+    }).join('') : '<div class="hint">برای این محصول هنوز ورود کالایی ثبت نشده؛ هزینه را هنگام ثبت «ورود کالا» وارد کنید.</div>';
+    box.querySelectorAll('[data-ser]').forEach(b => b.onclick = () => openForm('stockIn', Number(b.dataset.ser)));
+  } catch (e) { if (box.isConnected) box.innerHTML = `<div class="hint">${esc(e.message)}</div>`; }
+}
+
 function openForm(form, row){
   if (form === 'stockIn' && !row) return openStockNew();
   const f = F[form];
@@ -914,21 +967,36 @@ function openForm(form, row){
   const fields = form === 'stockIn' ? stockFields(f.fields) : f.fields;
   const html = fields.map(fd => {
     const val = o ? (o.v[fd.k] ?? '') : (fd.def ?? (fd.t === 'date' ? S.init.today : ''));
-    return fieldHtml(fd, val, !!o, 'f_' + fd.k) + (form === 'stockIn' && fd.k === 'type' ? costsHtml() : '');
-  }).join('');
+    return fieldHtml(fd, val, !!o, 'f_' + fd.k) + (form === 'stockIn' && fd.k === 'type' ? mahinHtml() + costsHtml() : '') + (form === 'product' && fd.k === 'mahin' ? allSizesHtml() : '');
+  }).join('') + (form === 'product' && o ? `<label>${isBB(o) ? 'هزینه‌های خود لیلیزی برای هر عدد (غیر از قیمت مهین)' : 'بهای تمام‌شدهٔ هر عدد (پارچه + دوخت)، به تفکیک هر سری ورود'}</label><div id="serBox"><div class="hint">در حال بارگذاری…</div></div>` : '');
 
   $('sheet').innerHTML = `<h3>${o ? 'ویرایش' : 'ثبت'} ${f.title}</h3>${html}${form === 'stockIn' ? '<div class="info hidden" id="csSum"></div>' : ''}
     <div class="btns"><button class="btn s" id="fCancel">انصراف</button><button class="btn p" id="fSave">ذخیره</button></div>`;
   $('modal').classList.remove('hidden');
 
   wireInputs();
+  if (form === 'product' && o) {
+    const mi = $('f_mahin'), show = () => {
+      const on = $('f_brand').value === 'BBandLili' || num(o.v.mahin);
+      mi.style.display = mi.previousElementSibling.style.display = on ? '' : 'none';
+    };
+    mi.previousElementSibling.textContent = 'قیمت اعلامی مهین هر عدد (بهای تمام‌شدهٔ BBandLili)';
+    $('f_brand').onchange = show; show(); paintAllSizes(o); paintSeries(o);
+  }
   const pi = $('f_code');
+  S.paintCosts = null;
   if (pi && f.fields.find(x => x.t === 'product')) {
+    let last = null;
     const info = () => {
       const code = codeFrom(pi.value), p = (S.lists.product||[]).find(p => p.v.code === code);
       const el = $('pInfo');
       if (p) el.textContent = `قیمت فهرست ${money(p.v.price)} · موجودی ${p.x.stock} · ${p.v.brand}`;
       else el.textContent = code ? 'این کد در فهرست نیست؛ محصول جدید را اول از «ورود کالا» ثبت کنید.' : '';
+      if ($('mhBox') && last !== code) {
+        last = code; $('mhBox').classList.toggle('hidden', !isBB(p));
+        $('f_mahin').value = isBB(p) && num(p.v.mahin) ? money(num(p.v.mahin)) : '';
+        paintAllSizes(p); if (S.paintCosts) S.paintCosts();
+      }
     };
     pi.addEventListener('input', info); info();
     picker(pi, () => newestFirst(S.lists.product).map(p => ({ model:modelNo(p), title:[p.v.name, p.v.color, p.v.size].filter(Boolean).join(' '),
@@ -936,7 +1004,7 @@ function openForm(form, row){
   }
   if (form === 'stockIn') wireCosts(parseCosts(o.v), () => {
     const p = (S.lists.product || []).find(p => p.v.code === codeFrom($('f_code').value));
-    return { brand:p ? p.v.brand : '', qty:digits($('f_qty').value), price:p ? num(p.v.price) : 0, mahin:p ? num(p.v.mahin) : 0 };
+    return { brand:p ? p.v.brand : '', qty:digits($('f_qty').value), price:p ? num(p.v.price) : 0, mahin:digits($('f_mahin').value) };
   });
   $('fSave').onclick = () => saveForm(form, o ? o.row : null);
 }
@@ -992,9 +1060,18 @@ async function saveForm(form, row){
     Object.assign(data, cd);
     if (p && p.v.brand === 'BBandLili') data.sewing = '';
   }
+  // قیمت اعلامی مهین: از ویرایش محصول یا از ویرایش ورود کالا
+  let codes = [], val = '';
+  if ($('f_mahin') && (form === 'product' || form === 'stockIn')) {
+    const p = (S.lists.product || []).find(p => form === 'product' ? p.row === row : p.v.code === data.code);
+    val = digits($('f_mahin').value); val = val ? String(val) : '';
+    if (isBB(p) && num(p.v.mahin) !== num(val)) codes = mahinCodes(p, val);
+  }
   const btn = $('fSave'); btn.disabled = true; btn.textContent = 'در حال ذخیره…';
   try {
+    if (!await okMahin(codes, val)) { btn.disabled = false; btn.textContent = 'ذخیره'; return; }
     await call('save', {form, row, data});
+    await saveMahin(form === 'product' ? codes.filter(c => c !== data.code) : codes, val);
     closeForm(); toast('ذخیره شد');
     await refresh();
   } catch (e) {
