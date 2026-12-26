@@ -870,7 +870,14 @@ async function saveStockNew(){
   // مدل قبلی با قیمت مهینِ تازه: قیمت محصول هم عوض شود (قبلاً نادیده گرفته می‌شد)
   const mCodes = model.brand === 'BBandLili' && num(model.mahin) && !$('f_mahin').dataset.auto
     ? modelProducts(model.brand, model.name, model.color).filter(p => num(p.v.mahin) !== num(model.mahin)).map(p => p.v.code) : [];
-  try { if (!await okMahin(mCodes, model.mahin)) return; } catch (e) { return toast(e.message, true); }
+  // سری تازهٔ مدل قبلی با هزینهٔ متفاوت، میانگین بهای تمام‌شده و سود فروش‌های قبلی را عوض می‌کند
+  let cCodes = [];
+  const oldCodes = rows.filter(r => r.qty).map(r => resolveSize(model, r.size)).filter(x => x.product).map(x => x.code);
+  if (oldCodes.length) try {
+    const c = num(entry.fabric) + num(entry.sewing);
+    cCodes = ((await call('list', {form:'stockIn'})).rows || []).filter(o => oldCodes.includes(o.v.code) && unitOf(o.v) !== c).map(o => o.v.code);
+  } catch (e) { return toast(e.message, true); }
+  if (!await okCost([...mCodes, ...cCodes], true)) return;
 
   const btn = $('fSave');
   btn.disabled = true; $('fCancel').disabled = true; S.saving = true;
@@ -915,7 +922,7 @@ async function saveStockNew(){
 
 /* ---------- اصلاح بهای تمام‌شده ----------
    Lilizi: هزینهٔ هر سری در «ورود کالا»ی همان سری است. BBandLili: قیمت اعلامی مهین روی خود محصول است،
-   و سهم مهین از همهٔ فروش‌ها (قبلی هم) با همین قیمت حساب می‌شود؛ پس قبل از تغییر هشدار می‌دهد. */
+   و سهم مهین از همهٔ فروش‌ها (قبلی هم) با همین قیمت حساب می‌شود. هر دو روی حساب‌های گذشته اثر دارند؛ پس قبل از تغییر هشدار می‌دهد. */
 const isBB = p => !!p && p.v.brand === 'BBandLili';
 const siblings = p => { const m = p && modelNo(p); return m ? (S.lists.product || []).filter(q => modelNo(q) === m) : p ? [p] : []; };
 const mahinHtml = () => `<div id="mhBox" class="hidden">${fieldHtml({k:'mahin', l:'قیمت اعلامی مهین هر عدد (بهای تمام‌شدهٔ BBandLili)', t:'num'}, '', false, 'f_mahin')}${allSizesHtml()}</div>`;
@@ -929,11 +936,18 @@ function paintAllSizes(p){
 }
 /* کدهایی که قیمت مهینشان باید عوض شود */
 const mahinCodes = (p, val) => ($('mhAll') && $('mhAll').checked ? siblings(p) : [p]).filter(q => num(q.v.mahin) !== num(val)).map(q => q.v.code);
-async function okMahin(codes, val){
+/* هشدار قبل از هر تغییر قیمت تولید. onlySold: فقط اگر از این لباس فروش رفته باشد (ثبت سری تازه) */
+async function okCost(codes, onlySold){
+  codes = [...new Set(codes)];
   if (!codes.length) return true;
-  const sold = ((await call('list', {form:'sale'})).rows || []).filter(o => codes.includes(o.v.code)).reduce((a, o) => a + (num(o.v.qty) || 1), 0);
-  return !sold || confirm(`${sold} عدد از این لباس قبلاً فروخته شده. سهم مهین از آن فروش‌ها هم با قیمت جدید (${val ? money(num(val)) : 'خالی'}) دوباره حساب می‌شود.\n\nاگر قیمت قبلی اشتباه بوده، تأیید کنید.\nاگر سری جدید با قیمت متفاوت است، انصراف بزنید و آن را در «ورود کالا» با نام جدا ثبت کنید (مثلاً «هنگامه سری ۲») تا حساب فروش‌های قبلی عوض نشود.`);
+  let sold = null;
+  try { sold = ((await call('list', {form:'sale'})).rows || []).filter(o => codes.includes(o.v.code)).reduce((a, o) => a + (num(o.v.qty) || 1), 0); } catch (e) {}
+  if (onlySold && sold === 0) return true;
+  return confirm('⚠️ تغییر قیمت تولید، حساب‌های گذشته را تحت تأثیر قرار می‌دهد.\n' +
+    (sold ? `از این لباس تا حالا ${sold} عدد فروخته شده و سود یا بدهیِ آن فروش‌ها دوباره حساب می‌شود.\n` : '') +
+    'اگر سری جدید با قیمت متفاوت است، بهتر است با نام جدا ثبت شود (مثلاً «هنگامه ۲»).\n\nآیا مطمئنید که می‌خواهید تغییر دهید؟');
 }
+const unitOf = v => num(v.fabric) + num(v.sewing);
 async function saveMahin(codes, val){
   if (!codes.length) return;
   S.init = await call('init'); S.lists.product = S.init.products;   // شمارهٔ ردیف‌های تازه
@@ -1069,7 +1083,9 @@ async function saveForm(form, row){
   }
   const btn = $('fSave'); btn.disabled = true; btn.textContent = 'در حال ذخیره…';
   try {
-    if (!await okMahin(codes, val)) { btn.disabled = false; btn.textContent = 'ذخیره'; return; }
+    const old = form === 'stockIn' && row ? (S.lists.stockIn || []).find(x => x.row === row) : null;
+    const costChanged = old && (unitOf(old.v) !== num(data.fabric) + num(data.sewing) || (data.mahinCost !== undefined && old.v.mahinCost !== undefined && num(old.v.mahinCost) !== num(data.mahinCost)));
+    if (!await okCost(costChanged ? [...codes, data.code] : codes)) { btn.disabled = false; btn.textContent = 'ذخیره'; return; }
     await call('save', {form, row, data});
     await saveMahin(form === 'product' ? codes.filter(c => c !== data.code) : codes, val);
     closeForm(); toast('ذخیره شد');
